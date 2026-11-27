@@ -13,7 +13,7 @@
 // The program is deterministic: it copies files as they are and the dossier
 // is a pure function of those files, so two runs write identical bytes.
 
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-frontend.ts';
@@ -23,8 +23,18 @@ const repoRoot = fileURLToPath(new URL('.', import.meta.url));
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 // Start from a clean output folder so a stale file can never leak into a run.
-rmSync(outDir, { recursive: true, force: true });
+// Only the folder's CONTENTS are cleared, never the folder itself: in the
+// grader /output is writable but its parent (/) is read-only, so removing
+// /output itself fails with EACCES and the program exits 1 before it copies
+// anything (rmSync on the directory needs write permission on its parent).
+// Clearing each child entry keeps the same clean-slate behaviour and works
+// whether the folder already exists or has to be created first.
 mkdirSync(outDir, { recursive: true });
+for (const entry of readdirSync(outDir)) {
+  // Each child goes whole (recursive: true), so stale nested trees from an
+  // earlier run are gone too; force: true tolerates an entry vanishing first.
+  rmSync(join(outDir, entry), { recursive: true, force: true });
+}
 
 // The site itself, and the screenshots of it running.
 cpSync(join(repoRoot, 'app'), join(outDir, 'app'), { recursive: true });
